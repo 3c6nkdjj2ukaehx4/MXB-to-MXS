@@ -24,23 +24,29 @@ cmake --build build --config Release
 build\Release\mxb2mxs.exe "path\to\MX Bikes track folder" "path\to\output" [--name TrackName]
 ```
 
-The input folder needs the `.trh`; the `.rdf`, `.ini` and `.amb` are used if present. Copy the
+The input folder needs the `.trh`; the `.map`, `.rdf`, `.ini` and `.amb` are used if present. Copy the
 resulting folder into your MX Simulator install folder without renaming it.
 
 ## What is converted
 
 | Converted | Not converted |
 |---|---|
-| Terrain heights and size | 3D scenery (`.edf`, contents of `.map`) |
-| Ground types (dirt, grass, sand, gravel) with generated textures | Original textures |
-| Start gate, checkpoints, laps and finish | Cameras, sounds, marshals, pit lane |
-| Sun and ambient light, track name | Skybox, billboards, statues, decals |
+| Terrain heights and size | Skybox and other `.edf` files |
+| Ground types (dirt, grass, sand, gravel) for grip and roost | Cameras, sounds, marshals, pit lane |
+| Ground colour, baked from the painted layers in the `.map` | Normal, specular and reflection maps |
+| Scenery and its textures from the `.map`, as statues | Collision with scenery (you ride through it) |
+| Start gate, checkpoints, laps and finish | Animated textures (first picture only) |
+| Sun and ambient light, track name | |
+
+The output is large for a detailed track (Somerset Valley: about 260 MB and 2.2 million
+triangles), so it takes longer to load than a native track.
 
 Heights are copied exactly when the source grid is square with 2^n+1 samples, otherwise resampled.
 
 ## Status
 
-Tested offline on Somerset Valley MX. **Not yet tested inside MX Simulator.**
+Tested on Somerset Valley MX. Terrain and scale load correctly in MX Simulator; the ground colour and
+scenery have been checked offline but **not yet inside the game.**
 
 File format notes: [docs/FORMATS.md](docs/FORMATS.md). PNG support:
 [lodepng](https://github.com/lvandeve/lodepng) (zlib license).

@@ -55,3 +55,41 @@ terrained.exe track.hmf name/name.map params.ini
 terrained.exe track.tht name/name.trh trh_params.ini     (trh_params.ini needs type=3)
 tracked.exe -merge name/name.trh cl name.tcl sa name_start.tcl
 ```
+
+## Scenery and ground colour
+
+### MX Simulator statues and `.jm` models
+
+`statues` has one object per line: `[x y z] yaw @Track/model.jm @Track/texture.png shape`.
+
+- `y` is added to the terrain height at `(x, z)`.
+- `yaw` of -2 pi or less keeps the object upright; otherwise it leans with the terrain. 3.25 or more
+  makes it turn to face the camera.
+- `texture` must not be `null`, or the object is not drawn. `shape` (collision spheres) may be `null`.
+
+`.jm` is text: `JM1`, then groups of five numbers (all 0 = no shine), `vertices triangles`, one
+`x y z nx ny nz u v` line per vertex and three indices per triangle. `v = 1` is the top of the picture.
+Front faces are anticlockwise, back faces are not drawn, and pixels with alpha below 0.75 are
+discarded. A texture only tiles if its name contains `-repeat.`.
+
+### MX Simulator ground colour
+
+`shading.ppm` (any size) colours the ground: tile texture x shading x 1.25 / 255. The first
+`texturelist` entry is also used as detail grain, with its average brightness removed.
+
+### MX Bikes `.map`
+
+Starts `MP2\0`, then a version (304 tested). In order:
+
+1. Materials: count, 56-byte records (floats 1-3 colour, word 11 = texture index + 1).
+2. Vertices: count, then whole arrays of position (12 bytes each), two UV sets and other data, with
+   normals starting `52 x count` bytes in; 80 bytes per vertex in total.
+3. Triangles: count, 3 x u32.
+4. Octree: count, 44-byte nodes each followed by 24-byte batches
+   (`flag, material, first triangle, triangles, first vertex, vertices`).
+5. Textures: count, each a name, size and raw-deflate image (rows bottom-up) with optional extra maps.
+6. Further sections, then a copy of the heightmap and the painted ground layers: each has a texture,
+   a repeat count and a greyscale coverage mask.
+
+See `src/map.hpp` for the exact field order.
+

@@ -3,6 +3,7 @@
 
 #include "common.hpp"
 #include "mxb.hpp"
+#include "scenery.hpp"
 
 namespace {
 
@@ -57,6 +58,7 @@ public:
             if (ext == ".rdf") rdf_ = entry.path();
             if (ext == ".ini" && lower(entry.path().filename().string()) != "params.ini") ini_ = entry.path();
             if (ext == ".amb") amb_ = entry.path();
+            if (ext == ".map") map_ = entry.path();
         }
         if (trh_.empty()) fail("no .trh file in " + source.string());
         name_ = safeName(requestedName.empty() ? trh_.stem().string() : requestedName);
@@ -70,11 +72,18 @@ public:
         if (!rdf_.empty()) race_ = parseConfig(readText(rdf_));
         if (fs::exists(out_ / "terrain.hf")) std::cout << "Overwriting " << out_.string() << "\n";
         fs::create_directories(out_ / "tile");
+        if (!map_.empty()) {
+            std::cout << "Reading " << map_.filename().string() << "\n";
+            scene_ = std::make_unique<MapFile>(MapReader::read(map_));
+        } else {
+            std::cout << "No .map file: converting without scenery or ground textures\n";
+        }
 
         writeTerrain();
         writeGround();
         writeGates();
         writeExtras();
+        writeScenery();
 
         std::cout << "Wrote " << out_.string() << "\n"
                   << "Copy that folder into your MX Simulator install folder (the name must stay \"" << name_ << "\").\n";
@@ -123,6 +132,14 @@ private:
         std::cout << "Terrain: " << size << "x" << size << ", " << extent_ << " m wide, " << terrain_.heightScale << " m of height\n";
     }
 
+    // Dirt thrown up by the rear wheel, using the particle image built into the game.
+    static std::string roost(const TileStyle& style)
+    {
+        return "roost texture=@roost.png count=4 size=0.5 grow=3.0 drag=2.0 slip_threshold=2.0 slow_speed=0.0 fast_speed=64.0 "
+               "slow_angle=1.2 fast_angle=0.2 r=" + std::to_string(style.r) + " g=" + std::to_string(style.g) + " b="
+               + std::to_string(style.b) + " a=255 fade_a=-256\n";
+    }
+
     void writeGround()
     {
         constexpr int SIZE = 1024;
@@ -156,6 +173,9 @@ private:
 
         std::string texturelist, tileinfo;
         for (const TileStyle& style : TILES) {
+            // With a .map the ground colour comes from shading.ppm, so the tiles only supply grain:
+            // the game multiplies tile * shading * 1.25 / 255, and 204 * 1.25 = 255.
+            const int r = scene_ ? 204 : style.r, g = scene_ ? 204 : style.g, b = scene_ ? 204 : style.b;
             Image texture(64, 64, 3);
             uint32_t seed = 12345 + style.r;
             for (int y = 0; y < 64; ++y)
@@ -163,37 +183,67 @@ private:
                     seed = seed * 1103515245u + 12345u;
                     int noise = static_cast<int>((seed >> 16) % 25) - 12;
                     uint8_t* p = texture.at(x, y);
-                    p[0] = static_cast<uint8_t>(std::clamp(style.r + noise, 0, 255));
-                    p[1] = static_cast<uint8_t>(std::clamp(style.g + noise, 0, 255));
-                    p[2] = static_cast<uint8_t>(std::clamp(style.b + noise, 0, 255));
+                    p[0] = static_cast<uint8_t>(std::clamp(r + noise, 0, 255));
+                    p[1] = static_cast<uint8_t>(std::clamp(g + noise, 0, 255));
+                    p[2] = static_cast<uint8_t>(std::clamp(b + noise, 0, 255));
                 }
             writePpm(out_ / "tile" / style.file, texture);
 
             const std::string path = "@" + name_ + "/tile/" + style.file;
-            texturelist += path + "\n";
+            // The game looks for texturelist entries inside the track folder, but tileinfo paths
+            // ("@...") start at the game folder.
+            texturelist += std::string("tile/") + style.file + "\n";
             tileinfo += format("friction %.2f %.1f\n", style.grip, 3.0, 0) + format("friction %.2f %.1f\n", style.grip * 1.15, 10.0, 0)
-                      + "roll_resist 15 40 0\nroll_resist 60 85 30\ntexture " + path + "\naddtile\n\n";
+                      + "roll_resist 15 40 0\nroll_resist 60 85 30\ntexture " + path + "\n" + roost(style) + "addtile\n\n";
         }
         writeText(out_ / "texturelist", texturelist);
         writeText(out_ / "tileinfo", tileinfo);
 
-        // shading.ppm colours the ground: the game multiplies it with the tile texture.
+        writeShading();
+    }
+
+    // shading.ppm colours the ground: the game multiplies it with the tile texture.
+    void writeShading()
+    {
         const int size = heights_.width;
         const double unit = terrain_.heightScale * FEET_PER_METRE / 65535.0;
-        Image shading(size, size, 3);
-        for (int y = 0; y < size; ++y)
-            for (int x = 0; x < size; ++x) {
+        // The painted ground layers of the .map, if there is one.
+        const int bakedSize = 2048;
+        Image ground;
+        if (scene_ && !scene_->layers.empty()) {
+            std::cout << "Baking " << scene_->layers.size() << " ground layers\n";
+            ground = bakeGround(*scene_, extent_, bakedSize);
+        }
+        const int outSize = ground.width ? bakedSize : size;
+        Image shading(outSize, outSize, 3);
+        for (int row = 0; row < outSize; ++row)
+            for (int col = 0; col < outSize; ++col) {
+                const int x = col * size / outSize, y = row * size / outSize;
                 int xa = std::max(x - 1, 0), xb = std::min(x + 1, size - 1);
                 int ya = std::max(y - 1, 0), yb = std::min(y + 1, size - 1);
                 double gx = (heights_.at(xb, y) - heights_.at(xa, y)) * unit / ((xb - xa) * spacingFeet_);
                 double gy = (heights_.at(x, yb) - heights_.at(x, ya)) * unit / ((yb - ya) * spacingFeet_);
                 // Light from the north-west.
                 double light = (gx * 0.5 + gy * 0.5 + 0.7) / std::sqrt((gx * gx + gy * gy + 1) * 0.99);
-                uint8_t value = static_cast<uint8_t>(std::clamp(70 + 180 * light, 40.0, 255.0));
-                uint8_t* p = shading.at(x, y);
-                p[0] = p[1] = p[2] = value;
+                double value = std::clamp(70 + 180 * light, 40.0, 255.0);
+                uint8_t* p = shading.at(col, row);
+                for (int c = 0; c < 3; ++c)
+                    p[c] = static_cast<uint8_t>(std::clamp(
+                        ground.width ? ground.at(col, row)[c] * (0.5 + 0.5 * value / 197) : value, 0.0, 255.0));
             }
         writePpm(out_ / "shading.ppm", shading);
+    }
+
+    void writeScenery()
+    {
+        if (!scene_) {
+            writeText(out_ / "statues", "");
+            return;
+        }
+        const int middle = heights_.width / 2;
+        const double height = heights_.at(middle, middle) * terrain_.heightScale * FEET_PER_METRE / 65535.0;
+        std::cout << "Writing scenery\n";
+        SceneryWriter(*scene_, out_, name_, extent_, height).run();
     }
 
     Gate gateAt(const Centerline& line, double distance, double widthMetres, double offsetMetres) const
@@ -312,10 +362,11 @@ private:
         writeText(out_ / "lighting", format("sun_vector [ %.4f %.4f %.4f ]\n", sunGround.x, sunUp, sunGround.z)
                                          + format("sun_color [ %.2f %.2f %.2f ]\n", sun[0], sun[1], sun[2])
                                          + format("ambient [ %.2f %.2f %.2f ]\n", ambient[0], ambient[1], ambient[2]));
-        for (const char* empty : {"billboards", "statues", "decals"}) writeText(out_ / empty, "");
+        for (const char* empty : {"billboards", "decals"}) writeText(out_ / empty, "");
     }
 
-    fs::path trh_, rdf_, ini_, amb_, out_;
+    fs::path trh_, rdf_, ini_, amb_, map_, out_;
+    std::unique_ptr<MapFile> scene_;
     std::string name_;
     Terrain terrain_;
     Block race_;
