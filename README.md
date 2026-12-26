@@ -33,7 +33,7 @@ resulting folder into your MX Simulator install folder without renaming it.
 |---|---|
 | Terrain heights and size | Skybox and other `.edf` files |
 | Ground types (dirt, grass, sand, gravel) for grip and roost | Cameras, sounds, marshals, pit lane |
-| Ground colour, baked from the painted layers in the `.map` | Normal, specular and reflection maps |
+| Ground colour, painted from the layers in the `.map` onto 16 ground decals | Normal, specular and reflection maps |
 | Scenery and its textures from the `.map`, as statues | Collision with scenery (you ride through it) |
 | Start gate, checkpoints, laps and finish | Animated textures (first picture only) |
 | Sun and ambient light, track name | |
@@ -45,8 +45,9 @@ Heights are copied exactly when the source grid is square with 2^n+1 samples, ot
 
 ## Status
 
-Tested on Somerset Valley MX. Terrain and scale load correctly in MX Simulator; the ground colour and
-scenery have been checked offline but **not yet inside the game.**
+Tested on Somerset Valley MX. Terrain and scale load correctly in MX Simulator; scenery and its textures show
+correctly. The ground painting has been checked offline but **not yet inside the game.**
+Written for MX Simulator builds from 2026 (`mx-2026-05-14-1684.exe` tested).
 
 File format notes: [docs/FORMATS.md](docs/FORMATS.md). PNG support:
 [lodepng](https://github.com/lvandeve/lodepng) (zlib license).

@@ -125,6 +125,14 @@ inline Image readPpm(const fs::path& path)
     return image;
 }
 
+// 8-bit RGB.
+inline void writePng(const fs::path& path, const Image& image)
+{
+    std::vector<unsigned char> png;
+    if (unsigned error = lodepng::encode(png, image.pixels, image.width, image.height, LCT_RGB, 8)) fail(lodepng_error_text(error));
+    writeBytes(path, png.data(), png.size());
+}
+
 // Uncompressed TGA, stored bottom-up like the PiBoSo example files. channels: 3 (RGB) or 4 (RGBA).
 inline void writeTga(const fs::path& path, const Image& image)
 {

@@ -59,7 +59,7 @@ private:
 // Blends the painted layers into a size x size picture of the square [0, extent] metres, north at the top.
 inline Image bakeGround(const MapFile& map, double extent, int size)
 {
-    std::vector<double> colour(static_cast<size_t>(size) * size * 3, 128);
+    std::vector<float> colour(static_cast<size_t>(size) * size * 3, 128.0f);
     for (const MapLayer& layer : map.layers) {
         const double repeat = layer.repeat > 0 ? layer.repeat : 1;
         const TiledTexture texture(map, layer.texture, size * map.sizeX / (extent * repeat));
@@ -87,12 +87,12 @@ inline Image bakeGround(const MapFile& map, double extent, int size)
                 if (weight <= 0) continue;
                 double sample[3];
                 texture.sample(u * repeat, v * repeat, sample);
-                double* out = &colour[(static_cast<size_t>(row) * size + col) * 3];
-                for (int c = 0; c < 3; ++c) out[c] += (sample[c] - out[c]) * weight;
+                float* out = &colour[(static_cast<size_t>(row) * size + col) * 3];
+                for (int c = 0; c < 3; ++c) out[c] += static_cast<float>((sample[c] - out[c]) * weight);
             }
     }
     Image image(size, size, 3);
-    for (size_t i = 0; i < colour.size(); ++i) image.pixels[i] = static_cast<uint8_t>(std::clamp(colour[i] + 0.5, 0.0, 255.0));
+    for (size_t i = 0; i < colour.size(); ++i) image.pixels[i] = static_cast<uint8_t>(std::clamp(colour[i] + 0.5f, 0.0f, 255.0f));
     return image;
 }
 

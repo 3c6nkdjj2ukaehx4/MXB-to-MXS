@@ -83,6 +83,7 @@ public:
         writeGround();
         writeGates();
         writeExtras();
+        writeDecals();
         writeScenery();
 
         std::cout << "Wrote " << out_.string() << "\n"
@@ -173,9 +174,6 @@ private:
 
         std::string texturelist, tileinfo;
         for (const TileStyle& style : TILES) {
-            // With a .map the ground colour comes from shading.ppm, so the tiles only supply grain:
-            // the game multiplies tile * shading * 1.25 / 255, and 204 * 1.25 = 255.
-            const int r = scene_ ? 204 : style.r, g = scene_ ? 204 : style.g, b = scene_ ? 204 : style.b;
             Image texture(64, 64, 3);
             uint32_t seed = 12345 + style.r;
             for (int y = 0; y < 64; ++y)
@@ -183,18 +181,17 @@ private:
                     seed = seed * 1103515245u + 12345u;
                     int noise = static_cast<int>((seed >> 16) % 25) - 12;
                     uint8_t* p = texture.at(x, y);
-                    p[0] = static_cast<uint8_t>(std::clamp(r + noise, 0, 255));
-                    p[1] = static_cast<uint8_t>(std::clamp(g + noise, 0, 255));
-                    p[2] = static_cast<uint8_t>(std::clamp(b + noise, 0, 255));
+                    p[0] = static_cast<uint8_t>(std::clamp(style.r + noise, 0, 255));
+                    p[1] = static_cast<uint8_t>(std::clamp(style.g + noise, 0, 255));
+                    p[2] = static_cast<uint8_t>(std::clamp(style.b + noise, 0, 255));
                 }
             writePpm(out_ / "tile" / style.file, texture);
 
-            const std::string path = "@" + name_ + "/tile/" + style.file;
-            // The game looks for texturelist entries inside the track folder, but tileinfo paths
-            // ("@...") start at the game folder.
-            texturelist += std::string("tile/") + style.file + "\n";
+            // Both lists take paths from the game folder. "@" is only written in tileinfo.
+            const std::string path = name_ + "/tile/" + style.file;
+            texturelist += path + "\n";
             tileinfo += format("friction %.2f %.1f\n", style.grip, 3.0, 0) + format("friction %.2f %.1f\n", style.grip * 1.15, 10.0, 0)
-                      + "roll_resist 15 40 0\nroll_resist 60 85 30\ntexture " + path + "\n" + roost(style) + "addtile\n\n";
+                      + "roll_resist 15 40 0\nroll_resist 60 85 30\ntexture @" + path + "\n" + roost(style) + "addtile\n\n";
         }
         writeText(out_ / "texturelist", texturelist);
         writeText(out_ / "tileinfo", tileinfo);
@@ -202,36 +199,53 @@ private:
         writeShading();
     }
 
-    // shading.ppm colours the ground: the game multiplies it with the tile texture.
+    // A grey relief picture, as TerrainEd-style tracks ship. Current versions of the game light the
+    // ground themselves and only write this file, but it costs little to include.
     void writeShading()
     {
         const int size = heights_.width;
         const double unit = terrain_.heightScale * FEET_PER_METRE / 65535.0;
-        // The painted ground layers of the .map, if there is one.
-        const int bakedSize = 2048;
-        Image ground;
-        if (scene_ && !scene_->layers.empty()) {
-            std::cout << "Baking " << scene_->layers.size() << " ground layers\n";
-            ground = bakeGround(*scene_, extent_, bakedSize);
-        }
-        const int outSize = ground.width ? bakedSize : size;
-        Image shading(outSize, outSize, 3);
-        for (int row = 0; row < outSize; ++row)
-            for (int col = 0; col < outSize; ++col) {
-                const int x = col * size / outSize, y = row * size / outSize;
+        Image shading(size, size, 3);
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x) {
                 int xa = std::max(x - 1, 0), xb = std::min(x + 1, size - 1);
                 int ya = std::max(y - 1, 0), yb = std::min(y + 1, size - 1);
                 double gx = (heights_.at(xb, y) - heights_.at(xa, y)) * unit / ((xb - xa) * spacingFeet_);
                 double gy = (heights_.at(x, yb) - heights_.at(x, ya)) * unit / ((yb - ya) * spacingFeet_);
                 // Light from the north-west.
                 double light = (gx * 0.5 + gy * 0.5 + 0.7) / std::sqrt((gx * gx + gy * gy + 1) * 0.99);
-                double value = std::clamp(70 + 180 * light, 40.0, 255.0);
-                uint8_t* p = shading.at(col, row);
-                for (int c = 0; c < 3; ++c)
-                    p[c] = static_cast<uint8_t>(std::clamp(
-                        ground.width ? ground.at(col, row)[c] * (0.5 + 0.5 * value / 197) : value, 0.0, 255.0));
+                uint8_t value = static_cast<uint8_t>(std::clamp(70 + 180 * light, 40.0, 255.0));
+                uint8_t* p = shading.at(x, y);
+                p[0] = p[1] = p[2] = value;
             }
         writePpm(out_ / "shading.ppm", shading);
+    }
+
+    // The painted ground of the .map, laid over the tiles as a grid of large decals.
+    void writeDecals()
+    {
+        if (!scene_ || scene_->layers.empty()) {
+            writeText(out_ / "decals", "");
+            return;
+        }
+        constexpr int GRID = 4, PIXELS = 1024;
+        std::cout << "Painting the ground from " << scene_->layers.size() << " layers\n";
+        const Image ground = bakeGround(*scene_, extent_, GRID * PIXELS);
+        fs::create_directories(out_ / "ground");
+        const double width = extent_ * FEET_PER_METRE / GRID;
+        std::string decals;
+        for (int row = 0; row < GRID; ++row)
+            for (int col = 0; col < GRID; ++col) {
+                Image piece(PIXELS, PIXELS, 3);
+                for (int y = 0; y < PIXELS; ++y)
+                    std::memcpy(piece.at(0, y), ground.at(col * PIXELS, row * PIXELS + y), static_cast<size_t>(PIXELS) * 3);
+                const std::string file = "ground_" + std::to_string(row) + "_" + std::to_string(col) + ".png";
+                writePng(out_ / "ground" / file, piece);
+                // "[x z] angle size stretch picture": at angle 0 the picture's top faces north.
+                decals += format("[%.6f %.6f] 0.000000 %.6f", (col + 0.5) * width, (row + 0.5) * width, width) + " 1.000000 @"
+                          + name_ + "/ground/" + file + "\n";
+            }
+        writeText(out_ / "decals", decals);
     }
 
     void writeScenery()
@@ -362,7 +376,7 @@ private:
         writeText(out_ / "lighting", format("sun_vector [ %.4f %.4f %.4f ]\n", sunGround.x, sunUp, sunGround.z)
                                          + format("sun_color [ %.2f %.2f %.2f ]\n", sun[0], sun[1], sun[2])
                                          + format("ambient [ %.2f %.2f %.2f ]\n", ambient[0], ambient[1], ambient[2]));
-        for (const char* empty : {"billboards", "decals"}) writeText(out_ / empty, "");
+        writeText(out_ / "billboards", "");
     }
 
     fs::path trh_, rdf_, ini_, amb_, map_, out_;

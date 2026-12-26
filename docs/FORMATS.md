@@ -74,8 +74,11 @@ discarded. A texture only tiles if its name contains `-repeat.`.
 
 ### MX Simulator ground colour
 
-`shading.ppm` (any size) colours the ground: tile texture x shading x 1.25 / 255. The first
-`texturelist` entry is also used as detail grain, with its average brightness removed.
+Current builds draw the ground from the `tileinfo` pictures (paths from the game folder), then paint
+`decals` on top: `[x z] angle size stretch @Track/picture.png` per line. The picture is centred on
+`(x, z)`, `size` wide and `stretch x size` long; at angle 0 its top faces north. `shading.ppm` is
+written by the track editor but not read. Older builds (the small `mxsim.exe`) did read it, so check
+which program is running before relying on either.
 
 ### MX Bikes `.map`
 
