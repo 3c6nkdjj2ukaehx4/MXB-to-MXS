@@ -21,11 +21,23 @@ cmake --build build --config Release
 ## Use
 
 ```
-build\Release\mxb2mxs.exe "path\to\MX Bikes track folder" "path\to\output" [--name TrackName]
+build\Release\mxb2mxs.exe "path\to\MX Bikes track folder" "path\to\output" [--name TrackName] [--quality original|high|medium|low]
 ```
 
 The input folder needs the `.trh`; the `.map`, `.rdf`, `.ini` and `.amb` are used if present. Copy the
 resulting folder into your MX Simulator install folder without renaming it.
+
+It asks for a quality unless `--quality` is given; pressing Enter picks original.
+
+| Quality | Scenery textures | Painted ground |
+|---|---|---|
+| original (default) | as in the track | 8192 pixels across |
+| high | up to 2048 | 4096 |
+| medium | up to 1024 | 4096 |
+| low | up to 512 | 2048 |
+
+Meshes and terrain heights are the same at every quality. Even original ground is coarser than in MX
+Bikes, which tiles its dirt textures live instead of painting one picture.
 
 ## What is converted
 

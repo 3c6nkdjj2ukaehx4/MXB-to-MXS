@@ -46,9 +46,45 @@ std::string format(const char* pattern, double a, double b, double c)
     return buffer;
 }
 
+// How much of the source picture detail to keep. Meshes and terrain heights are the same in all.
+struct Quality {
+    const char* name;
+    int texture; // largest scenery texture side, 0: as in the source
+    int ground;  // pixels across the painted ground, a multiple of 1024
+};
+// 8192 matches the finest paint mask TerrainEd stores.
+const Quality QUALITIES[] = {{"original", 0, 8192}, {"high", 2048, 4096}, {"medium", 1024, 4096}, {"low", 512, 2048}};
+
+// Accepts a number from the menu or a name; an empty answer means the first entry.
+const Quality* findQuality(std::string answer)
+{
+    answer = lower(trim(answer));
+    if (answer.empty()) return &QUALITIES[0];
+    int number = 1;
+    for (const Quality& q : QUALITIES)
+        if (answer == q.name || answer == std::to_string(number++)) return &q;
+    return nullptr;
+}
+
+const Quality& askQuality()
+{
+    std::cout << "Quality:\n"
+                 "  1) original  textures as the track has them, sharpest ground (default)\n"
+                 "  2) high      textures up to 2048\n"
+                 "  3) medium    textures up to 1024\n"
+                 "  4) low       textures up to 512, soft ground\n";
+    std::string answer;
+    for (;;) {
+        std::cout << "Choose 1-4 [1]: " << std::flush;
+        if (!std::getline(std::cin, answer)) return QUALITIES[0]; // no keyboard input
+        if (const Quality* q = findQuality(answer)) return *q;
+    }
+}
+
 class Converter {
 public:
-    Converter(const fs::path& source, const fs::path& outputRoot, const std::string& requestedName)
+    Converter(const fs::path& source, const fs::path& outputRoot, const std::string& requestedName, const Quality& quality)
+        : quality_(quality)
     {
         if (!fs::is_directory(source))
             fail("expected an unpacked track folder (protected or packaged .pkz tracks are not supported)");
@@ -228,17 +264,16 @@ private:
             writeText(out_ / "decals", "");
             return;
         }
-        constexpr int GRID = 4, PIXELS = 1024;
+        constexpr int PIXELS = 1024;
+        const int grid = quality_.ground / PIXELS;
         std::cout << "Painting the ground from " << scene_->layers.size() << " layers\n";
-        const Image ground = bakeGround(*scene_, extent_, GRID * PIXELS);
+        const GroundPainter painter(*scene_, extent_, quality_.ground);
         fs::create_directories(out_ / "ground");
-        const double width = extent_ * FEET_PER_METRE / GRID;
+        const double width = extent_ * FEET_PER_METRE / grid;
         std::string decals;
-        for (int row = 0; row < GRID; ++row)
-            for (int col = 0; col < GRID; ++col) {
-                Image piece(PIXELS, PIXELS, 3);
-                for (int y = 0; y < PIXELS; ++y)
-                    std::memcpy(piece.at(0, y), ground.at(col * PIXELS, row * PIXELS + y), static_cast<size_t>(PIXELS) * 3);
+        for (int row = 0; row < grid; ++row)
+            for (int col = 0; col < grid; ++col) {
+                const Image piece = painter.piece(col * PIXELS, row * PIXELS, PIXELS);
                 const std::string file = "ground_" + std::to_string(row) + "_" + std::to_string(col) + ".png";
                 writePng(out_ / "ground" / file, piece);
                 // "[x z] angle size stretch picture": at angle 0 the picture's top faces north.
@@ -257,7 +292,7 @@ private:
         const int middle = heights_.width / 2;
         const double height = heights_.at(middle, middle) * terrain_.heightScale * FEET_PER_METRE / 65535.0;
         std::cout << "Writing scenery\n";
-        SceneryWriter(*scene_, out_, name_, extent_, height).run();
+        SceneryWriter(*scene_, out_, name_, extent_, height, quality_.texture).run();
     }
 
     Gate gateAt(const Centerline& line, double distance, double widthMetres, double offsetMetres) const
@@ -381,6 +416,7 @@ private:
 
     fs::path trh_, rdf_, ini_, amb_, map_, out_;
     std::unique_ptr<MapFile> scene_;
+    const Quality& quality_;
     std::string name_;
     Terrain terrain_;
     Block race_;
@@ -394,18 +430,29 @@ int main(int argc, char** argv)
 {
     std::vector<std::string> args(argv + 1, argv + argc);
     std::string name;
-    for (size_t i = 0; i + 1 < args.size(); ++i)
+    const Quality* quality = nullptr;
+    for (size_t i = 0; i + 1 < args.size();) {
         if (args[i] == "--name") {
             name = args[i + 1];
-            args.erase(args.begin() + i, args.begin() + i + 2);
-            break;
+        } else if (args[i] == "--quality") {
+            quality = findQuality(args[i + 1]);
+            if (!quality) {
+                std::cerr << "error: quality must be original, high, medium or low\n";
+                return 2;
+            }
+        } else {
+            ++i;
+            continue;
         }
+        args.erase(args.begin() + i, args.begin() + i + 2);
+    }
     if (args.size() != 2) {
-        std::cerr << "usage: mxb2mxs <MX Bikes track folder> <output folder> [--name TrackName]\n";
+        std::cerr << "usage: mxb2mxs <MX Bikes track folder> <output folder> [--name TrackName] [--quality original|high|medium|low]\n";
         return 2;
     }
     try {
-        Converter(args[0], args[1], name).run();
+        if (!quality) quality = &askQuality();
+        Converter(args[0], args[1], name, *quality).run();
     } catch (const std::exception& e) {
         std::cerr << "error: " << e.what() << "\n";
         return 1;

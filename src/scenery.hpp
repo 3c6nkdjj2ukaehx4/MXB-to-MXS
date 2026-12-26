@@ -56,45 +56,72 @@ private:
     std::vector<uint8_t> pixels_;
 };
 
-// Blends the painted layers into a size x size picture of the square [0, extent] metres, north at the top.
-inline Image bakeGround(const MapFile& map, double extent, int size)
-{
-    std::vector<float> colour(static_cast<size_t>(size) * size * 3, 128.0f);
-    for (const MapLayer& layer : map.layers) {
-        const double repeat = layer.repeat > 0 ? layer.repeat : 1;
-        const TiledTexture texture(map, layer.texture, size * map.sizeX / (extent * repeat));
-        std::vector<uint8_t> mask;
-        int channels = 1;
-        if (layer.mask.size) mask = map.pixels(layer.mask, layer.maskWidth, layer.maskHeight, channels);
-        auto maskAt = [&](int x, int y) {
-            x = std::clamp(x, 0, layer.maskWidth - 1);
-            y = std::clamp(y, 0, layer.maskHeight - 1);
-            return mask[(static_cast<size_t>(y) * layer.maskWidth + x) * channels] / 255.0;
-        };
-        for (int row = 0; row < size; ++row)
-            for (int col = 0; col < size; ++col) {
-                // u, v run east and north over the terrain; masks and textures are stored bottom-up.
-                const double u = (col + 0.5) / size * extent / map.sizeX;
-                const double v = (1 - (row + 0.5) / size) * extent / map.sizeZ;
-                double weight = 1;
-                if (!mask.empty()) {
-                    const double x = u * layer.maskWidth - 0.5, y = v * layer.maskHeight - 0.5;
-                    const int x0 = static_cast<int>(std::floor(x)), y0 = static_cast<int>(std::floor(y));
-                    const double tx = x - x0, ty = y - y0;
-                    weight = (maskAt(x0, y0) * (1 - tx) + maskAt(x0 + 1, y0) * tx) * (1 - ty)
-                           + (maskAt(x0, y0 + 1) * (1 - tx) + maskAt(x0 + 1, y0 + 1) * tx) * ty;
-                }
-                if (weight <= 0) continue;
-                double sample[3];
-                texture.sample(u * repeat, v * repeat, sample);
-                float* out = &colour[(static_cast<size_t>(row) * size + col) * 3];
-                for (int c = 0; c < 3; ++c) out[c] += static_cast<float>((sample[c] - out[c]) * weight);
-            }
+// Blends the painted layers into a picture of the square [0, extent] metres that is `size` pixels
+// across, north at the top. The picture is produced piece by piece to keep memory use down.
+class GroundPainter {
+public:
+    GroundPainter(const MapFile& map, double extent, int size) : map_(map), extent_(extent), size_(size)
+    {
+        for (const MapLayer& layer : map.layers) {
+            const double repeat = layer.repeat > 0 ? layer.repeat : 1;
+            Prepared p{TiledTexture(map, layer.texture, size * map.sizeX / (extent * repeat)), repeat, {}, 1,
+                       layer.maskWidth, layer.maskHeight};
+            if (layer.mask.size) p.mask = map.pixels(layer.mask, layer.maskWidth, layer.maskHeight, p.channels);
+            layers_.push_back(std::move(p));
+        }
     }
-    Image image(size, size, 3);
-    for (size_t i = 0; i < colour.size(); ++i) image.pixels[i] = static_cast<uint8_t>(std::clamp(colour[i] + 0.5f, 0.0f, 255.0f));
-    return image;
-}
+
+    // The `pixels` x `pixels` piece whose top left corner is at (left, top) of the whole picture.
+    Image piece(int left, int top, int pixels) const
+    {
+        Image image(pixels, pixels, 3);
+        for (int row = 0; row < pixels; ++row)
+            for (int col = 0; col < pixels; ++col) {
+                // u, v run east and north over the terrain; masks and textures are stored bottom-up.
+                const double u = (left + col + 0.5) / size_ * extent_ / map_.sizeX;
+                const double v = (1 - (top + row + 0.5) / size_) * extent_ / map_.sizeZ;
+                double colour[3] = {128, 128, 128};
+                for (const Prepared& layer : layers_) {
+                    const double weight = coverage(layer, u, v);
+                    if (weight <= 0) continue;
+                    double sample[3];
+                    layer.texture.sample(u * layer.repeat, v * layer.repeat, sample);
+                    for (int c = 0; c < 3; ++c) colour[c] += (sample[c] - colour[c]) * weight;
+                }
+                uint8_t* out = image.at(col, row);
+                for (int c = 0; c < 3; ++c) out[c] = static_cast<uint8_t>(std::clamp(colour[c] + 0.5, 0.0, 255.0));
+            }
+        return image;
+    }
+
+private:
+    struct Prepared {
+        TiledTexture texture;
+        double repeat;
+        std::vector<uint8_t> mask; // empty: the layer covers everything
+        int channels, width, height;
+    };
+
+    static double coverage(const Prepared& layer, double u, double v)
+    {
+        if (layer.mask.empty()) return 1;
+        auto at = [&](int x, int y) {
+            x = std::clamp(x, 0, layer.width - 1);
+            y = std::clamp(y, 0, layer.height - 1);
+            return layer.mask[(static_cast<size_t>(y) * layer.width + x) * layer.channels] / 255.0;
+        };
+        const double x = u * layer.width - 0.5, y = v * layer.height - 0.5;
+        const int x0 = static_cast<int>(std::floor(x)), y0 = static_cast<int>(std::floor(y));
+        const double tx = x - x0, ty = y - y0;
+        return (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty)
+             + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
+    }
+
+    const MapFile& map_;
+    double extent_;
+    int size_;
+    std::vector<Prepared> layers_;
+};
 
 // ---------------------------------------------------------------- scenery
 
@@ -102,8 +129,9 @@ inline Image bakeGround(const MapFile& map, double extent, int size)
 class SceneryWriter {
 public:
     // `extent`: width of the square MX Simulator terrain in metres. `centreHeight`: terrain height in feet at its middle.
-    SceneryWriter(const MapFile& map, const fs::path& track, const std::string& name, double extent, double centreHeight)
-        : map_(map), track_(track), name_(name), extent_(extent), centre_{extent / 2 * FEET_PER_METRE, centreHeight,
+    SceneryWriter(const MapFile& map, const fs::path& track, const std::string& name, double extent, double centreHeight,
+                  int maxTexture)
+        : map_(map), track_(track), name_(name), maxTexture_(maxTexture), extent_(extent), centre_{extent / 2 * FEET_PER_METRE, centreHeight,
                                                                           extent / 2 * FEET_PER_METRE}
     {
     }
@@ -155,7 +183,6 @@ public:
 private:
     // A heading of -4 pi: no rotation, and the game does not lean the object with the terrain.
     static constexpr double UPRIGHT = -4 * PI;
-    static constexpr int MAX_TEXTURE = 1024;
 
     // Returns true if the texture has see-through parts.
     bool writeTexture(const fs::path& path, const MapMaterial& material, bool textured)
@@ -173,10 +200,11 @@ private:
                 if (i % 4 != 3) pixels[i] = static_cast<uint8_t>(std::clamp(material.colour[i % 4] * 255.0f, 0.0f, 255.0f));
         }
 
-        // Shrink to a power of two no larger than MAX_TEXTURE, weighting colour by alpha so cut-outs get no dark fringe.
-        auto target = [](int n) {
+        // Unless the size is kept, shrink to a power of two no larger than maxTexture_, weighting colour by alpha so cut-outs get no dark fringe.
+        auto target = [this](int n) {
+            if (!maxTexture_) return n; // original quality
             int p = 1;
-            while (p * 2 <= n && p * 2 <= MAX_TEXTURE) p *= 2;
+            while (p * 2 <= n && p * 2 <= maxTexture_) p *= 2;
             return p;
         };
         const int w = target(width), h = target(height);
@@ -317,6 +345,7 @@ private:
     const MapFile& map_;
     fs::path track_;
     std::string name_;
+    int maxTexture_; // 0: keep the source size
     double extent_;
     double centre_[3];
 };
