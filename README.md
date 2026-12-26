@@ -1,69 +1,78 @@
 # MXB-to-MXS
 
-Converts an MX Bikes track into an MX Simulator track. The reverse direction is
-[MXS-to-MXB](../../../MXS-to-MXB).
+Turns an **MX Bikes** track into an **MX Simulator** track and puts it in your game for you.
 
-## Protected tracks
+Going the other way? Use [MXS-to-MXB](https://github.com/3c6nkdjj2ukaehx4/MXS-to-MXB).
 
-Only plain, unpacked track folders are read. Locked or packaged tracks are not supported and will not
-be: creators protect their tracks for a reason. Only convert tracks you have permission to use, and
-do not redistribute someone else's work without their consent.
+## What you need
 
-## Build
+- Windows
+- MX Simulator, a 2026 version
+- An MX Bikes track as a normal folder. Open it and you should see a `.trh` file inside.
 
-Windows with Visual Studio 2022 and CMake:
+Locked or packaged tracks do not work, and never will. Creators protect their work for a reason.
+
+## How to use it
+
+1. Double-click `mxb2mxs.exe`.
+2. **First time only:** it asks where MX Simulator is installed. Type the folder, or press Enter if the
+   one it suggests is right.
+3. Drag your MX Bikes track folder onto the window and press Enter.
+4. Pick a quality. If you are not sure, just press Enter.
+5. Start MX Simulator. The track is in your track list.
+
+That is it. You do not need to copy any files.
+
+## Quality
+
+| Pick | What you get |
+|---|---|
+| **1 – Original** (default) | Sharpest. Biggest files, slowest to load. |
+| 2 – High | A bit smaller |
+| 3 – Medium | Smaller again |
+| 4 – Low | Smallest and fastest, but blurry |
+
+If the game stutters, crashes or takes too long to load, convert the track again with a lower number.
+
+## What you get
+
+| Comes across | Does not come across |
+|---|---|
+| Jumps and ground shape | Sky |
+| Dirt and grass colours | Sounds, cameras, marshals, pit lane |
+| Trees, buildings, fences, banners and other objects | Shine and bump effects |
+| Start gate, checkpoints and finish | Moving textures |
+
+Good to know:
+
+- You can ride **through** trees and other objects.
+- The ground looks a little softer up close than in MX Bikes.
+
+## Problems
+
+**It saved the wrong game folder.** Delete `mxsim_dir.txt` (next to `mxb2mxs.exe`) and run it again.
+
+**The ground or objects look wrong.** Check that you run a 2026 version of MX Simulator. Older versions
+draw tracks differently.
+
+## For developers
+
+Build with Visual Studio 2022 and CMake. The program ends up at `build\Release\mxb2mxs.exe`.
 
 ```
 cmake -S . -B build
 cmake --build build --config Release
 ```
 
-## Use
-
-Run `build\Release\mxb2mxs.exe`. The first time, it asks where MX Simulator is installed and saves the
-answer in `mxsim_dir.txt` beside the executable (delete that file to be asked again). It then asks for
-the track folder (or drag one onto the program) and converts it straight into the game folder.
+Command line, to skip the questions:
 
 ```
-mxb2mxs.exe ["MX Bikes track folder"] ["output folder"] [--name TrackName] [--quality original|high|medium|low]
+mxb2mxs.exe ["track folder"] ["output folder"] [--quality original|high|medium|low] [--name TrackName]
 ```
 
-The input folder needs the `.trh`; the `.map`, `.rdf`, `.ini` and `.amb` are used if present. An output
-folder on the command line is used instead of the game folder. Do not rename the converted track.
+Giving an output folder writes the track there instead of into the game.
 
-It asks for a quality unless `--quality` is given; pressing Enter picks original.
-
-| Quality | Scenery textures | Painted ground |
-|---|---|---|
-| original (default) | as in the track | 8192 pixels across |
-| high | up to 2048 | 4096 |
-| medium | up to 1024 | 4096 |
-| low | up to 512 | 2048 |
-
-Meshes and terrain heights are the same at every quality. Even original ground is coarser than in MX
-Bikes, which tiles its dirt textures live instead of painting one picture.
-
-## What is converted
-
-| Converted | Not converted |
-|---|---|
-| Terrain heights and size | Skybox and other `.edf` files |
-| Ground types (dirt, grass, sand, gravel) for grip and roost | Cameras, sounds, marshals, pit lane |
-| Ground colour, painted from the layers in the `.map` onto 16 ground decals | Normal, specular and reflection maps |
-| Scenery and its textures from the `.map`, as statues | Collision with scenery (you ride through it) |
-| Start gate, checkpoints, laps and finish | Animated textures (first picture only) |
-| Sun and ambient light, track name | |
-
-The output is large for a detailed track (Somerset Valley: about 260 MB and 2.2 million
-triangles), so it takes longer to load than a native track.
-
-Heights are copied exactly when the source grid is square with 2^n+1 samples, otherwise resampled.
-
-## Status
-
-Tested on Somerset Valley MX. Terrain and scale load correctly in MX Simulator; scenery and its textures show
-correctly. The ground painting has been checked offline but **not yet inside the game.**
-Written for MX Simulator builds from 2026 (`mx-2026-05-14-1684.exe` tested).
-
-File format notes: [docs/FORMATS.md](docs/FORMATS.md). PNG support:
+File format notes are in [docs/FORMATS.md](docs/FORMATS.md). PNG support is
 [lodepng](https://github.com/lvandeve/lodepng) (zlib license).
+
+Only convert tracks you have permission to use, and do not share someone else's work without asking.
