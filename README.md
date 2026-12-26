@@ -20,12 +20,16 @@ cmake --build build --config Release
 
 ## Use
 
+Run `build\Release\mxb2mxs.exe`. The first time, it asks where MX Simulator is installed and saves the
+answer in `mxsim_dir.txt` beside the executable (delete that file to be asked again). It then asks for
+the track folder (or drag one onto the program) and converts it straight into the game folder.
+
 ```
-build\Release\mxb2mxs.exe "path\to\MX Bikes track folder" "path\to\output" [--name TrackName] [--quality original|high|medium|low]
+mxb2mxs.exe ["MX Bikes track folder"] ["output folder"] [--name TrackName] [--quality original|high|medium|low]
 ```
 
-The input folder needs the `.trh`; the `.map`, `.rdf`, `.ini` and `.amb` are used if present. Copy the
-resulting folder into your MX Simulator install folder without renaming it.
+The input folder needs the `.trh`; the `.map`, `.rdf`, `.ini` and `.amb` are used if present. An output
+folder on the command line is used instead of the game folder. Do not rename the converted track.
 
 It asks for a quality unless `--quality` is given; pressing Enter picks original.
 

@@ -2,6 +2,7 @@
 #include <iostream>
 
 #include "common.hpp"
+#include "config.hpp"
 #include "mxb.hpp"
 #include "scenery.hpp"
 
@@ -76,7 +77,7 @@ const Quality& askQuality()
     std::string answer;
     for (;;) {
         std::cout << "Choose 1-4 [1]: " << std::flush;
-        if (!std::getline(std::cin, answer)) return QUALITIES[0]; // no keyboard input
+        if (!readLine(answer)) return QUALITIES[0]; // no keyboard input
         if (const Quality* q = findQuality(answer)) return *q;
     }
 }
@@ -122,8 +123,7 @@ public:
         writeDecals();
         writeScenery();
 
-        std::cout << "Wrote " << out_.string() << "\n"
-                  << "Copy that folder into your MX Simulator install folder (the name must stay \"" << name_ << "\").\n";
+        std::cout << "Wrote " << out_.string() << "\n";
     }
 
 private:
@@ -426,6 +426,17 @@ private:
 
 } // namespace
 
+std::string checkMxSimulator(const fs::path& folder)
+{
+    std::error_code error;
+    for (const auto& entry : fs::directory_iterator(folder, error)) {
+        const std::wstring file = entry.path().filename().wstring();
+        if (file.size() > 4 && (file[0] | 32) == L'm' && (file[1] | 32) == L'x' && lower(entry.path().extension().string()) == ".exe")
+            return "";
+    }
+    return "That folder does not contain MX Simulator.";
+}
+
 int main(int argc, char** argv)
 {
     std::vector<std::string> args(argv + 1, argv + argc);
@@ -446,16 +457,29 @@ int main(int argc, char** argv)
         }
         args.erase(args.begin() + i, args.begin() + i + 2);
     }
-    if (args.size() != 2) {
-        std::cerr << "usage: mxb2mxs <MX Bikes track folder> <output folder> [--name TrackName] [--quality original|high|medium|low]\n";
+    if (args.size() > 2) {
+        std::cerr << "usage: mxb2mxs [MX Bikes track folder] [output folder] [--name TrackName] [--quality original|high|medium|low]\n";
         return 2;
     }
+    int status = 0;
     try {
+        fs::path output = args.size() == 2 ? fs::path(args[1]) : fs::path();
+        if (output.empty())
+            output = rememberedFolder("mxsim_dir.txt", "Where is MX Simulator installed? (the folder with its .exe)",
+                                      "C:\\Games\\MX Simulator", checkMxSimulator);
+        std::string track = args.empty() ? std::string() : args[0];
+        if (track.empty()) {
+            std::cout << "MX Bikes track folder to convert (you can drag it onto this window):\n> " << std::flush;
+            std::string answer;
+            if (!readLine(answer) || answer.empty()) fail("no track folder given");
+            track = fs::u8path(answer).string();
+        }
         if (!quality) quality = &askQuality();
-        Converter(args[0], args[1], name, *quality).run();
+        Converter(track, output, name, *quality).run();
     } catch (const std::exception& e) {
         std::cerr << "error: " << e.what() << "\n";
-        return 1;
+        status = 1;
     }
-    return 0;
+    pauseBeforeClosing();
+    return status;
 }
