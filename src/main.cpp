@@ -5,6 +5,7 @@
 #include "config.hpp"
 #include "mxb.hpp"
 #include "scenery.hpp"
+#include "sky.hpp"
 
 namespace {
 
@@ -393,8 +394,10 @@ private:
 
         Vec2 sunGround{-0.68, 0.55}; // x east, z south
         double sunUp = 0.4, sun[3] = {1, 1, 1}, ambient[3] = {0.35, 0.35, 0.35};
+        std::string sky;
         if (!amb_.empty()) {
             Block amb = parseConfig(readText(amb_));
+            sky = writeSkyBox(amb_.parent_path(), amb, out_, name_, quality_.texture);
             if (const Block* p = amb.block("sun_position")) {
                 double x = p->number("x"), y = p->number("y", 1), z = p->number("z");
                 double n = std::sqrt(x * x + y * y + z * z);
@@ -410,7 +413,7 @@ private:
         }
         writeText(out_ / "lighting", format("sun_vector [ %.4f %.4f %.4f ]\n", sunGround.x, sunUp, sunGround.z)
                                          + format("sun_color [ %.2f %.2f %.2f ]\n", sun[0], sun[1], sun[2])
-                                         + format("ambient [ %.2f %.2f %.2f ]\n", ambient[0], ambient[1], ambient[2]));
+                                         + format("ambient [ %.2f %.2f %.2f ]\n", ambient[0], ambient[1], ambient[2]) + sky);
         writeText(out_ / "billboards", "");
     }
 

@@ -96,3 +96,14 @@ Starts `MP2\0`, then a version (304 tested). In order:
 
 See `src/map.hpp` for the exact field order.
 
+### Sky
+
+The `.amb` names a ring around the horizon (`background =`) and, per weather, a dome (`sky =`, turned by
+`sky_rot` degrees). A name starting `*` is a shared sky in the game's `misc.pkz` (`misc/skies/`).
+
+`.edf`: `EDF\0`, bounding box, materials as in `.map`, vertex count, vertex arrays (72 bytes per vertex:
+positions first, then texture coordinates), triangle count and triangles, object count, then per object
+`name[100]`, a parent number and a 4x4 row matrix, and the pictures (same record as in `.map`). The
+matrix matters: the stock sky dome is turned about 65 degrees.
+
+MX Simulator draws `sky_n`, `sky_e`, `sky_s`, `sky_w`, `sky_u` from `lighting` as five sides of a box.

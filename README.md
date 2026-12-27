@@ -38,10 +38,11 @@ If the game stutters, crashes or takes too long to load, convert the track again
 
 | Comes across | Does not come across |
 |---|---|
-| Jumps and ground shape | Sky |
+| Jumps and ground shape | Clouds that move |
 | Dirt and grass colours | Sounds, cameras, marshals, pit lane |
 | Trees, buildings, fences, banners and other objects | Shine and bump effects |
 | Start gate, checkpoints and finish | Moving textures |
+| The sky | |
 
 Good to know:
 
@@ -54,6 +55,10 @@ Good to know:
 
 **The ground or objects look wrong.** Check that you run a 2026 version of MX Simulator. Older versions
 draw tracks differently.
+
+**It asks where MX Bikes is installed.** Many tracks use one of the skies that come with MX Bikes. Type
+the game's program folder (the one with `mxbikes.exe`), or press Enter to do without that sky. It is
+normally found by itself through Steam.
 
 ## For developers
 
